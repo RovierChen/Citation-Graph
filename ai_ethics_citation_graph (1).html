@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>AI Ethics Citation Graph</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1115;
+    --bg-panel: #181b22;
+    --bg-panel-elev: #1f232c;
+    --border: #2a2f3a;
+    --text: #e6e8ee;
+    --text-dim: #9aa3b2;
+    --text-faint: #6b7280;
+    --accent: #7c9eff;
+    --accent-2: #ffd166;
+    --link: #4a5160;
+    --link-hi: #7c9eff;
+    --link-path: #ffd166;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    font-size: 14px;
+  }
+  #app { display: flex; height: 100vh; width: 100vw; }
+  #graph-container {
+    flex: 1; position: relative; overflow: hidden;
+    background:
+      radial-gradient(circle at 20% 30%, rgba(124,158,255,0.04) 0%, transparent 40%),
+      radial-gradient(circle at 80% 70%, rgba(255,150,100,0.03) 0%, transparent 40%),
+      var(--bg);
+  }
+  #graph { width: 100%; height: 100%; cursor: grab; }
+  #graph:active { cursor: grabbing; }
+  #panel {
+    width: 380px; min-width: 380px;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    transition: margin-right 0.3s ease;
+  }
+  #panel.collapsed { margin-right: -380px; }
+  #panel-header {
+    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    background: var(--bg-panel-elev);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  #panel-header h2 {
+    margin: 0; font-size: 13px; font-weight: 600;
+    color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em;
+  }
+  #close-panel {
+    background: none; border: none; color: var(--text-dim);
+    cursor: pointer; padding: 4px 8px; font-size: 18px; line-height: 1;
+    border-radius: 4px;
+  }
+  #close-panel:hover { background: var(--border); color: var(--text); }
+  #panel-content {
+    flex: 1; overflow-y: auto; padding: 20px 24px;
+  }
+  #panel-content::-webkit-scrollbar { width: 8px; }
+  #panel-content::-webkit-scrollbar-track { background: transparent; }
+  #panel-content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  .empty-state {
+    color: var(--text-faint); padding: 60px 20px; text-align: center;
+    font-size: 13px; line-height: 1.6;
+  }
+  .empty-state strong { color: var(--text-dim); }
+  .empty-state kbd {
+    display: inline-block; padding: 2px 6px; background: var(--bg-panel-elev);
+    border: 1px solid var(--border); border-radius: 3px;
+    font-family: ui-monospace, monospace; font-size: 11px;
+    color: var(--text-dim);
+  }
+  .paper-title {
+    font-size: 17px; font-weight: 600; line-height: 1.35;
+    margin: 0 0 12px 0; color: var(--text);
+  }
+  .paper-meta {
+    color: var(--text-dim); font-size: 12px; line-height: 1.6;
+    margin-bottom: 14px;
+  }
+  .paper-meta .row { margin-bottom: 4px; }
+  .paper-meta .label {
+    color: var(--text-faint); text-transform: uppercase;
+    font-size: 10px; letter-spacing: 0.08em; margin-right: 6px;
+  }
+  .badge {
+    display: inline-block; padding: 2px 8px;
+    border-radius: 10px; font-size: 11px;
+    background: var(--border); color: var(--text-dim);
+    margin-right: 6px; margin-bottom: 4px;
+  }
+  .stat-row { display: flex; gap: 14px; margin: 14px 0 18px; }
+  .stat {
+    flex: 1; background: var(--bg-panel-elev); border-radius: 6px;
+    padding: 10px 12px; border: 1px solid var(--border);
+  }
+  .stat .v { font-size: 18px; font-weight: 600; color: var(--text); }
+  .stat .l {
+    font-size: 10px; color: var(--text-faint);
+    text-transform: uppercase; letter-spacing: 0.06em; margin-top: 2px;
+  }
+  .section { margin-top: 22px; }
+  .section h3 {
+    font-size: 11px; color: var(--text-faint);
+    text-transform: uppercase; letter-spacing: 0.08em;
+    margin: 0 0 10px 0; font-weight: 600;
+  }
+  .abstract { color: var(--text); font-size: 13px; line-height: 1.6; }
+  .ref-list { list-style: none; padding: 0; margin: 0; }
+  .ref-list li {
+    padding: 6px 10px; margin-bottom: 4px;
+    background: var(--bg-panel-elev); border-radius: 4px;
+    cursor: pointer; font-size: 12px; line-height: 1.4;
+    border: 1px solid transparent;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .ref-list li:hover { border-color: var(--accent); background: #1c2330; }
+  .ref-list li .ry { color: var(--text-faint); font-size: 11px; }
+  .verify-link {
+    display: inline-block; margin-top: 6px;
+    color: var(--accent); text-decoration: none; font-size: 12px;
+  }
+  .verify-link:hover { text-decoration: underline; }
+
+  /* Header overlay */
+  #header {
+    position: absolute; top: 16px; left: 20px;
+    display: flex; flex-direction: column; gap: 4px;
+    z-index: 5; max-width: 380px;
+  }
+  #header h1 {
+    margin: 0; font-size: 16px; font-weight: 600; color: var(--text);
+    letter-spacing: -0.01em; pointer-events: none;
+  }
+  #header .sub {
+    color: var(--text-faint); font-size: 12px; pointer-events: none;
+  }
+  #search-wrap {
+    margin-top: 10px; position: relative; pointer-events: auto;
+  }
+  #search {
+    width: 320px; max-width: 100%;
+    background: rgba(24,27,34,0.85); backdrop-filter: blur(8px);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 30px 7px 32px; color: var(--text); font-size: 13px;
+    outline: none; font-family: inherit;
+  }
+  #search:focus { border-color: var(--accent); }
+  #search::placeholder { color: var(--text-faint); }
+  #search-icon {
+    position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+    color: var(--text-faint); pointer-events: none; font-size: 13px;
+  }
+  #search-clear {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: var(--text-faint);
+    cursor: pointer; padding: 2px 6px; border-radius: 3px;
+    font-size: 14px; line-height: 1; display: none;
+  }
+  #search-clear:hover { color: var(--text); }
+  #search-results {
+    position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: 6px; max-height: 280px; overflow-y: auto;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    display: none; z-index: 20;
+  }
+  #search-results.open { display: block; }
+  .sr-item {
+    padding: 8px 12px; cursor: pointer; font-size: 12px;
+    border-bottom: 1px solid var(--border); line-height: 1.3;
+  }
+  .sr-item:last-child { border-bottom: none; }
+  .sr-item:hover, .sr-item.active { background: var(--bg-panel-elev); }
+  .sr-item .sr-title { color: var(--text); }
+  .sr-item .sr-meta { color: var(--text-faint); font-size: 11px; margin-top: 2px; }
+  .sr-item mark { background: rgba(255,209,102,0.25); color: var(--accent-2); padding: 0 1px; border-radius: 2px; }
+
+  /* Legend */
+  #legend {
+    position: absolute; bottom: 20px; left: 20px;
+    background: rgba(24,27,34,0.85); backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 14px;
+    font-size: 11px; color: var(--text-dim);
+    z-index: 5; max-width: 300px;
+  }
+  #legend .ltitle {
+    color: var(--text); font-weight: 600;
+    margin-bottom: 8px; font-size: 11px;
+    text-transform: uppercase; letter-spacing: 0.06em;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  #legend .ltitle button {
+    background: none; border: none; color: var(--text-faint);
+    cursor: pointer; font-size: 10px; padding: 2px 4px;
+    text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  #legend .ltitle button:hover { color: var(--text); }
+  #legend .row {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 4px; cursor: pointer; padding: 2px 4px;
+    border-radius: 3px; transition: background 0.1s;
+    user-select: none;
+  }
+  #legend .row:hover { background: rgba(255,255,255,0.04); }
+  #legend .row.disabled { opacity: 0.35; }
+  #legend .dot {
+    width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+  }
+  #legend .note {
+    margin-top: 8px; padding-top: 8px;
+    border-top: 1px solid var(--border);
+    color: var(--text-faint); line-height: 1.5; font-size: 10.5px;
+  }
+
+  /* Controls (top right) */
+  #controls {
+    position: absolute; top: 16px; right: 16px;
+    display: flex; gap: 8px; z-index: 5;
+  }
+  .ctrl-btn {
+    background: rgba(24,27,34,0.85); backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    color: var(--text-dim); cursor: pointer;
+    padding: 6px 10px; border-radius: 6px; font-size: 12px;
+    font-family: inherit;
+  }
+  .ctrl-btn:hover { color: var(--text); border-color: var(--text-dim); }
+  .ctrl-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* Status bar (top center) for path mode */
+  #status {
+    position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+    background: rgba(24,27,34,0.92); backdrop-filter: blur(8px);
+    border: 1px solid var(--border); border-radius: 20px;
+    padding: 6px 14px; font-size: 12px; color: var(--text-dim);
+    z-index: 5; display: none; max-width: 60%;
+    pointer-events: auto;
+  }
+  #status.show { display: block; }
+  #status .status-action {
+    background: none; border: none; color: var(--accent);
+    cursor: pointer; font-size: 11px; margin-left: 8px;
+    text-decoration: underline;
+  }
+
+  /* Tooltip */
+  #tooltip {
+    position: absolute; pointer-events: none;
+    background: rgba(24,27,34,0.96); backdrop-filter: blur(8px);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 11px; font-size: 12px; color: var(--text);
+    max-width: 280px; line-height: 1.35;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    opacity: 0; transition: opacity 0.12s;
+    z-index: 100;
+  }
+  #tooltip.show { opacity: 1; }
+  #tooltip .tt-title { font-weight: 600; margin-bottom: 2px; }
+  #tooltip .tt-meta { color: var(--text-dim); font-size: 11px; }
+
+  /* Year axis (timeline mode) */
+  #year-axis {
+    position: absolute; bottom: 0; left: 0; right: 380px; height: 36px;
+    background: linear-gradient(to top, var(--bg) 60%, transparent);
+    pointer-events: none; display: none; z-index: 4;
+  }
+  #year-axis.show { display: block; }
+  #year-axis svg { width: 100%; height: 100%; }
+  #panel.collapsed ~ #graph-container #year-axis,
+  body.panel-collapsed #year-axis { right: 0; }
+  .year-tick { fill: var(--text-faint); font-size: 11px; }
+  .year-line { stroke: var(--border); stroke-dasharray: 2,4; }
+
+  /* Node label */
+  .node-label {
+    font-size: 9px; fill: var(--text-dim);
+    pointer-events: none; user-select: none;
+    text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
+  }
+  .node-label.large { font-size: 11px; fill: var(--text); font-weight: 500; }
+
+  .node-circle { cursor: pointer; transition: stroke-width 0.15s, stroke 0.15s; }
+  .node-circle:hover { stroke: var(--text) !important; stroke-width: 2 !important; }
+  .node-circle.selected { stroke: #fff !important; stroke-width: 2.5 !important; }
+  .node-circle.path-endpoint { stroke: var(--link-path) !important; stroke-width: 3 !important; }
+  .node-circle.dimmed { opacity: 0.15; }
+  .node-label.dimmed { opacity: 0.15; }
+  .node-circle.search-match { stroke: var(--accent-2) !important; stroke-width: 2.5 !important; }
+
+  .link { stroke: var(--link); stroke-opacity: 0.35; }
+  .link.dimmed { stroke-opacity: 0.04; }
+  .link.highlighted { stroke: var(--link-hi); stroke-opacity: 0.8; stroke-width: 1.5; }
+  .link.path-edge { stroke: var(--link-path) !important; stroke-opacity: 0.95 !important; stroke-width: 2.5 !important; }
+
+  /* Help overlay */
+  #help-toggle {
+    position: absolute; bottom: 20px; right: 20px;
+    background: rgba(24,27,34,0.85); backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    width: 28px; height: 28px; border-radius: 50%;
+    color: var(--text-dim); cursor: pointer; font-size: 13px;
+    z-index: 5;
+  }
+  #help-toggle:hover { color: var(--text); }
+  #help-overlay {
+    position: absolute; bottom: 56px; right: 20px;
+    background: rgba(24,27,34,0.95); backdrop-filter: blur(10px);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 16px; font-size: 12px; color: var(--text-dim);
+    z-index: 6; display: none; max-width: 300px; line-height: 1.6;
+  }
+  #help-overlay.show { display: block; }
+  #help-overlay h4 {
+    margin: 0 0 8px 0; font-size: 11px; color: var(--text);
+    text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  #help-overlay kbd {
+    display: inline-block; padding: 1px 5px; background: var(--bg-panel-elev);
+    border: 1px solid var(--border); border-radius: 3px;
+    font-family: ui-monospace, monospace; font-size: 10px;
+    color: var(--text); min-width: 16px; text-align: center;
+  }
+  #help-overlay .hrow { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+
+  @media (max-width: 768px) {
+    #panel { position: absolute; right: 0; top: 0; height: 100%; z-index: 10; }
+    #year-axis { right: 0 !important; }
+    #search { width: 240px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="graph-container">
+    <div id="header">
+      <h1>AI Ethics Citation Graph</h1>
+      <div class="sub">52 foundational papers · click for details · shift-click two for path</div>
+      <div id="search-wrap">
+        <span id="search-icon">⌕</span>
+        <input id="search" type="text" placeholder="Search by title, author, or keyword…" autocomplete="off" spellcheck="false">
+        <button id="search-clear" title="Clear (Esc)">×</button>
+        <div id="search-results"></div>
+      </div>
+    </div>
+
+    <div id="status">
+      <span id="status-text"></span>
+      <button class="status-action" id="status-action">Cancel</button>
+    </div>
+
+    <div id="controls">
+      <button class="ctrl-btn" id="timeline-toggle" title="Toggle timeline mode (T)">📅 Timeline</button>
+      <button class="ctrl-btn" id="reset-zoom" title="Reset zoom (R)">Reset view</button>
+    </div>
+
+    <svg id="graph"></svg>
+    <div id="year-axis"><svg></svg></div>
+
+    <div id="legend">
+      <div class="ltitle">
+        <span>Categories</span>
+        <button id="all-categories">All</button>
+      </div>
+      <div id="legend-items"></div>
+      <div class="note">
+        Node size = approximate total citations.<br>
+        Click categories to filter · drag nodes · scroll to zoom.
+      </div>
+    </div>
+
+    <div id="tooltip"></div>
+
+    <button id="help-toggle" title="Keyboard shortcuts (?)">?</button>
+    <div id="help-overlay">
+      <h4>Shortcuts</h4>
+      <div class="hrow"><span>Search</span><kbd>/</kbd></div>
+      <div class="hrow"><span>Path mode</span><kbd>shift</kbd>+click</div>
+      <div class="hrow"><span>Timeline</span><kbd>T</kbd></div>
+      <div class="hrow"><span>Reset view</span><kbd>R</kbd></div>
+      <div class="hrow"><span>Clear / close</span><kbd>esc</kbd></div>
+      <div class="hrow"><span>Show all</span><kbd>A</kbd></div>
+    </div>
+  </div>
+
+  <aside id="panel" class="collapsed">
+    <div id="panel-header">
+      <h2>Paper details</h2>
+      <button id="close-panel" title="Close">×</button>
+    </div>
+    <div id="panel-content">
+      <div class="empty-state">
+        <strong>Click any node</strong> to see details.<br><br>
+        Press <kbd>/</kbd> to search · <kbd>shift</kbd>+click two papers<br>
+        to trace the citation path between them.
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const PAPERS = [{"id":"dwork2012fairness","title":"Fairness Through Awareness","authors":["Cynthia Dwork","Moritz Hardt","Toniann Pitassi","Omer Reingold","Richard Zemel"],"year":2012,"venue":"ITCS","category":"fairness","citations":3700,"url":"https://arxiv.org/abs/1104.3913","abstract":"Introduces individual fairness — the principle that similar individuals should be treated similarly — formalized via a task-specific similarity metric and a Lipschitz condition on classifiers. Provides one of the first rigorous formal frameworks for algorithmic fairness, distinguishing it from group fairness notions and offering a linear program for fair classification.","references":[]},{"id":"barocas2016disparate","title":"Big Data's Disparate Impact","authors":["Solon Barocas","Andrew D. Selbst"],"year":2016,"venue":"California Law Review","category":"fairness","citations":3500,"url":"https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2477899","abstract":"A foundational legal-technical analysis of how data mining can produce discriminatory outcomes even without discriminatory intent. Catalogs five mechanisms by which bias enters ML systems (target variable definition, training data, feature selection, proxies, masking) and analyzes how U.S. anti-discrimination law fits — and fails to fit — these technical realities.","references":["dwork2012fairness"]},{"id":"angwin2016machinebias","title":"Machine Bias (COMPAS)","authors":["Julia Angwin","Jeff Larson","Surya Mattu","Lauren Kirchner"],"year":2016,"venue":"ProPublica","category":"fairness","citations":3200,"url":"https://www.propublica.org/article/machine-bias-risk-assessments-in-criminal-sentencing","abstract":"Investigative journalism that found the COMPAS recidivism risk score used in U.S. courts was biased against Black defendants — falsely flagging them as future criminals at twice the rate of white defendants. Catalyzed a wave of academic work on fairness criteria, calibration, and the impossibility of satisfying multiple fairness definitions simultaneously.","references":[]},{"id":"hardt2016equality","title":"Equality of Opportunity in Supervised Learning","authors":["Moritz Hardt","Eric Price","Nathan Srebro"],"year":2016,"venue":"NeurIPS","category":"fairness","citations":4900,"url":"https://arxiv.org/abs/1610.02413","abstract":"Proposes 'equalized odds' and 'equal opportunity' as group fairness criteria, requiring true positive (and false positive) rates to be equal across protected groups. Provides a post-processing algorithm that achieves these criteria from any classifier. Became one of the most influential fairness definitions in ML.","references":["dwork2012fairness","barocas2016disparate"]},{"id":"kleinberg2016inherent","title":"Inherent Trade-Offs in the Fair Determination of Risk Scores","authors":["Jon Kleinberg","Sendhil Mullainathan","Manish Raghavan"],"year":2016,"venue":"ITCS","category":"fairness","citations":2400,"url":"https://arxiv.org/abs/1609.05807","abstract":"Proves an impossibility result: three natural fairness conditions (calibration within groups, balance for the negative class, balance for the positive class) cannot be simultaneously satisfied except in trivial cases. Mathematically explains the COMPAS controversy — Northpointe and ProPublica were both right, just measuring different fairness criteria.","references":["dwork2012fairness","angwin2016machinebias","hardt2016equality"]},{"id":"chouldechova2017fair","title":"Fair Prediction with Disparate Impact","authors":["Alexandra Chouldechova"],"year":2017,"venue":"Big Data","category":"fairness","citations":2300,"url":"https://arxiv.org/abs/1703.00056","abstract":"Independent and concurrent demonstration of the impossibility result for fair recidivism prediction: when base rates differ between groups, a calibrated risk score cannot also have equal false positive and false negative rates across groups. Connects the result directly to the COMPAS debate.","references":["angwin2016machinebias","hardt2016equality","kleinberg2016inherent","barocas2016disparate"]},{"id":"buolamwini2018gendershades","title":"Gender Shades: Intersectional Accuracy Disparities in Commercial Gender Classification","authors":["Joy Buolamwini","Timnit Gebru"],"year":2018,"venue":"FAT*","category":"fairness","citations":4200,"url":"https://proceedings.mlr.press/v81/buolamwini18a.html","abstract":"Audits commercial gender classification systems from IBM, Microsoft, and Face++, finding error rates up to 34.7% higher for darker-skinned women than lighter-skinned men. Pioneered intersectional algorithmic auditing and led directly to corporate moratoria on facial recognition products.","references":["angwin2016machinebias","barocas2016disparate"]},{"id":"kusner2017counterfactual","title":"Counterfactual Fairness","authors":["Matt J. Kusner","Joshua R. Loftus","Chris Russell","Ricardo Silva"],"year":2017,"venue":"NeurIPS","category":"fairness","citations":2100,"url":"https://arxiv.org/abs/1703.06856","abstract":"Defines fairness in causal terms: a decision is counterfactually fair if it would be the same in a counterfactual world where the individual's protected attribute were different. Uses Pearl-style structural causal models to formalize the notion and shows when counterfactual fairness can be achieved.","references":["dwork2012fairness","hardt2016equality"]},{"id":"mehrabi2019survey","title":"A Survey on Bias and Fairness in Machine Learning","authors":["Ninareh Mehrabi","Fred Morstatter","Nripsuta Saxena","Kristina Lerman","Aram Galstyan"],"year":2019,"venue":"ACM Computing Surveys","category":"fairness","citations":3800,"url":"https://arxiv.org/abs/1908.09635","abstract":"Comprehensive survey cataloging types of bias (historical, representation, measurement, aggregation, evaluation, deployment) and fairness definitions, with a taxonomy of debiasing methods spanning pre-processing, in-processing, and post-processing. The standard reference for newcomers to algorithmic fairness.","references":["dwork2012fairness","barocas2016disparate","hardt2016equality","kleinberg2016inherent","chouldechova2017fair","buolamwini2018gendershades","kusner2017counterfactual","angwin2016machinebias"]},{"id":"chouldechova2020frontiers","title":"The Frontiers of Fairness in Machine Learning","authors":["Alexandra Chouldechova","Aaron Roth"],"year":2020,"venue":"Communications of the ACM","category":"fairness","citations":700,"url":"https://arxiv.org/abs/1810.08810","abstract":"Survey identifying open problems beyond static, individual-decision fairness: long-term effects of fair policies, fairness in sequential and reinforcement learning settings, the gap between observational and causal notions, and tensions between fairness and other goals like privacy.","references":["dwork2012fairness","hardt2016equality","kleinberg2016inherent","chouldechova2017fair","kusner2017counterfactual","barocas2016disparate"]},{"id":"mitchell2019modelcards","title":"Model Cards for Model Reporting","authors":["Margaret Mitchell","Simone Wu","Andrew Zaldivar","Parker Barnes","Lucy Vasserman","Ben Hutchinson","Elena Spitzer","Inioluwa Deborah Raji","Timnit Gebru"],"year":2019,"venue":"FAT*","category":"accountability","citations":3000,"url":"https://arxiv.org/abs/1810.03993","abstract":"Proposes 'model cards' — short documents accompanying trained ML models that disclose intended use cases, performance characteristics across demographic groups, and ethical considerations. Now widely adopted (HuggingFace, Google) as a standard for model documentation.","references":["buolamwini2018gendershades","barocas2016disparate"]},{"id":"gebru2018datasheets","title":"Datasheets for Datasets","authors":["Timnit Gebru","Jamie Morgenstern","Briana Vecchione","Jennifer Wortman Vaughan","Hanna Wallach","Hal Daumé III","Kate Crawford"],"year":2018,"venue":"Communications of the ACM","category":"accountability","citations":2400,"url":"https://arxiv.org/abs/1803.09010","abstract":"Introduces standardized documentation for ML datasets — covering motivation, composition, collection process, recommended uses, and known biases. Inspired by safety datasheets in the electronics industry. Foundational to the responsible-data movement and AI documentation standards.","references":["buolamwini2018gendershades"]},{"id":"diakopoulos2016algorithmic","title":"Accountability in Algorithmic Decision Making","authors":["Nicholas Diakopoulos"],"year":2016,"venue":"Communications of the ACM","category":"accountability","citations":1100,"url":"https://dl.acm.org/doi/10.1145/2844110","abstract":"Frames algorithmic accountability as an investigative journalism problem: a taxonomy of how algorithms exert power (prioritization, classification, association, filtering) and how reverse-engineering, audits, and disclosure can hold them accountable. Influential in the early algorithmic-auditing movement.","references":[]},{"id":"lipton2016mythos","title":"The Mythos of Model Interpretability","authors":["Zachary C. Lipton"],"year":2016,"venue":"ICML Workshop / Communications of the ACM","category":"interpretability","citations":4400,"url":"https://arxiv.org/abs/1606.03490","abstract":"Critical analysis arguing 'interpretability' has no agreed-upon meaning and lumps together distinct desiderata: trust, causality, transferability, informativeness, and fair decision-making. Argues many interpretability claims are 'mythological' and calls for more precise problem formulations.","references":[]},{"id":"ribeiro2016lime","title":"Why Should I Trust You? Explaining the Predictions of Any Classifier (LIME)","authors":["Marco Tulio Ribeiro","Sameer Singh","Carlos Guestrin"],"year":2016,"venue":"KDD","category":"interpretability","citations":13500,"url":"https://arxiv.org/abs/1602.04938","abstract":"LIME: a model-agnostic local explanation method that approximates any classifier near a prediction with an interpretable surrogate (sparse linear) model. Demonstrates how local explanations can build user trust and reveal flawed reasoning (e.g., 'wolf vs. husky' actually classified by snow in background).","references":[]},{"id":"lundberg2017shap","title":"A Unified Approach to Interpreting Model Predictions (SHAP)","authors":["Scott M. Lundberg","Su-In Lee"],"year":2017,"venue":"NeurIPS","category":"interpretability","citations":22000,"url":"https://arxiv.org/abs/1705.07874","abstract":"Unifies six existing feature-attribution methods under a single framework grounded in Shapley values from cooperative game theory. Defines SHAP values as the unique solution satisfying local accuracy, missingness, and consistency. The most-cited interpretability paper in ML.","references":["ribeiro2016lime","lipton2016mythos"]},{"id":"rudin2019stop","title":"Stop Explaining Black Box Machine Learning Models for High Stakes Decisions","authors":["Cynthia Rudin"],"year":2019,"venue":"Nature Machine Intelligence","category":"interpretability","citations":4500,"url":"https://arxiv.org/abs/1811.10154","abstract":"Argues post-hoc explanations of black-box models are inherently misleading and that for high-stakes decisions (criminal justice, healthcare, finance) we should instead use inherently interpretable models. Challenges the assumption that there is a real accuracy/interpretability trade-off.","references":["lipton2016mythos","ribeiro2016lime","lundberg2017shap","angwin2016machinebias"]},{"id":"bender2021stochastic","title":"On the Dangers of Stochastic Parrots: Can Language Models Be Too Big?","authors":["Emily M. Bender","Timnit Gebru","Angelina McMillan-Major","Shmargaret Shmitchell"],"year":2021,"venue":"FAccT","category":"llm_ethics","citations":5800,"url":"https://dl.acm.org/doi/10.1145/3442188.3445922","abstract":"Argues that scaling language models brings under-examined risks: environmental costs, encoded biases from web-scraped training data, illusion of meaning without grounding, and concentration of power. Recommends careful curation, documentation, and stakeholder engagement over indiscriminate scaling. Catalyst for the LLM ethics field.","references":["gebru2018datasheets","mitchell2019modelcards","buolamwini2018gendershades","barocas2016disparate"]},{"id":"bommasani2021foundation","title":"On the Opportunities and Risks of Foundation Models","authors":["Rishi Bommasani","Percy Liang","et al. (Stanford CRFM)"],"year":2021,"venue":"arXiv (Stanford CRFM)","category":"llm_ethics","citations":4000,"url":"https://arxiv.org/abs/2108.07258","abstract":"Coins the term 'foundation models' for large pretrained models adapted to many downstream tasks. A 200+ page multi-author report mapping their capabilities, applications, social impact, and risks (homogenization, opacity, environmental cost, misuse). Defining document for this paradigm.","references":["bender2021stochastic","gebru2018datasheets","mitchell2019modelcards","buolamwini2018gendershades","barocas2016disparate","amodei2016concrete","carlini2021extracting"]},{"id":"weidinger2021ethical","title":"Ethical and Social Risks of Harm from Language Models","authors":["Laura Weidinger","John Mellor","Maribeth Rauh","Conor Griffin","et al."],"year":2021,"venue":"arXiv (DeepMind)","category":"llm_ethics","citations":1100,"url":"https://arxiv.org/abs/2112.04359","abstract":"DeepMind taxonomy of 21 LLM risks across six areas: discrimination/exclusion, information hazards, misinformation, malicious use, human-computer interaction harms, and environmental/socioeconomic harms. The most cited structured risk taxonomy for language models.","references":["bender2021stochastic","bommasani2021foundation","buolamwini2018gendershades","gebru2018datasheets"]},{"id":"weidinger2022taxonomy","title":"Taxonomy of Risks Posed by Language Models","authors":["Laura Weidinger","Jonathan Uesato","Maribeth Rauh","et al."],"year":2022,"venue":"FAccT","category":"llm_ethics","citations":700,"url":"https://dl.acm.org/doi/10.1145/3531146.3533088","abstract":"Conference-paper formalization of the DeepMind risk taxonomy, organized to support concrete risk assessment and mitigation work. Establishes a common vocabulary used across subsequent LLM safety and red-teaming literature.","references":["bender2021stochastic","bommasani2021foundation","weidinger2021ethical"]},{"id":"perez2022redteaming","title":"Red Teaming Language Models with Language Models","authors":["Ethan Perez","Saffron Huang","Francis Song","Trevor Cai","Roman Ring","John Aslanides","Amelia Glaese","Nat McAleese","Geoffrey Irving"],"year":2022,"venue":"EMNLP","category":"llm_ethics","citations":700,"url":"https://arxiv.org/abs/2202.03286","abstract":"Uses LLMs to automatically generate test cases that elicit harmful outputs from other LLMs — scaling red-teaming beyond human effort. Discovers offensive content, data leakage, and conversational harms in a 280B-parameter chatbot. Foundational for automated AI safety evaluation.","references":["bender2021stochastic","weidinger2021ethical","carlini2021extracting"]},{"id":"bai2022constitutional","title":"Constitutional AI: Harmlessness from AI Feedback","authors":["Yuntao Bai","Saurav Kadavath","Sandipan Kundu","et al. (Anthropic)"],"year":2022,"venue":"arXiv (Anthropic)","category":"llm_ethics","citations":2000,"url":"https://arxiv.org/abs/2212.08073","abstract":"Anthropic's method for training a harmless AI assistant using a written 'constitution' of principles and AI-generated feedback (RLAIF) instead of human labels for harm. Reduces reliance on human harm-rating labor and produces models that are both helpful and harmless.","references":["ouyang2022instructgpt","christiano2017preferences","bender2021stochastic","weidinger2021ethical","perez2022redteaming"]},{"id":"weidinger2023sociotechnical","title":"Sociotechnical Safety Evaluation of Generative AI Systems","authors":["Laura Weidinger","Maribeth Rauh","Nahema Marchal","et al."],"year":2023,"venue":"arXiv (DeepMind)","category":"llm_ethics","citations":200,"url":"https://arxiv.org/abs/2310.11986","abstract":"Argues evaluation of generative AI must move beyond capability benchmarks to a sociotechnical layered approach: capability evaluations, human-interaction evaluations, and systemic impact evaluations. Provides a structured methodology and gap analysis of existing benchmarks.","references":["weidinger2021ethical","weidinger2022taxonomy","bender2021stochastic","bommasani2021foundation","bai2022constitutional","ouyang2022instructgpt"]},{"id":"bubeck2023sparks","title":"Sparks of Artificial General Intelligence: Early Experiments with GPT-4","authors":["Sébastien Bubeck","et al. (Microsoft Research)"],"year":2023,"venue":"arXiv (Microsoft)","category":"llm_ethics","citations":3500,"url":"https://arxiv.org/abs/2303.12712","abstract":"A 150+ page qualitative report claiming GPT-4 exhibits early signs of artificial general intelligence based on cross-domain reasoning examples. Sparked broad debate about AGI definitions, evaluation methodology, and the social/safety implications of frontier capability claims.","references":["bender2021stochastic","bommasani2021foundation","ouyang2022instructgpt"]},{"id":"amodei2016concrete","title":"Concrete Problems in AI Safety","authors":["Dario Amodei","Chris Olah","Jacob Steinhardt","Paul Christiano","John Schulman","Dan Mané"],"year":2016,"venue":"arXiv","category":"alignment","citations":2700,"url":"https://arxiv.org/abs/1606.06565","abstract":"Identifies five concrete technical problems in AI safety: avoiding negative side effects, avoiding reward hacking, scalable oversight, safe exploration, and robustness to distributional shift. Reframed AI safety from speculative concern to tractable ML research agenda.","references":[]},{"id":"christiano2017preferences","title":"Deep Reinforcement Learning from Human Preferences","authors":["Paul F. Christiano","Jan Leike","Tom B. Brown","Miljan Martic","Shane Legg","Dario Amodei"],"year":2017,"venue":"NeurIPS","category":"alignment","citations":4500,"url":"https://arxiv.org/abs/1706.03741","abstract":"Trains RL agents from non-expert human pairwise comparisons of trajectories rather than hand-coded rewards. The technical foundation of RLHF — the dominant method for aligning modern LLMs (ChatGPT, Claude, Gemini).","references":["amodei2016concrete"]},{"id":"leike2018scalable","title":"Scalable Agent Alignment via Reward Modeling","authors":["Jan Leike","David Krueger","Tom Everitt","Miljan Martic","Vishal Maini","Shane Legg"],"year":2018,"venue":"arXiv (DeepMind)","category":"alignment","citations":700,"url":"https://arxiv.org/abs/1811.07871","abstract":"DeepMind's research agenda for scalable alignment: learning a reward model from human feedback, then using recursive reward modeling so that agents can be aligned even on tasks humans cannot directly evaluate. A framework that anticipated scalable oversight challenges in modern LLMs.","references":["amodei2016concrete","christiano2017preferences"]},{"id":"hubinger2019mesa","title":"Risks from Learned Optimization in Advanced ML Systems","authors":["Evan Hubinger","Chris van Merwijk","Vladimir Mikulik","Joar Skalse","Scott Garrabrant"],"year":2019,"venue":"arXiv","category":"alignment","citations":350,"url":"https://arxiv.org/abs/1906.01820","abstract":"Introduces 'mesa-optimization': when a learned model is itself an optimizer with its own objective that may diverge from the training objective. Distinguishes inner from outer alignment failures and articulates the deceptive-alignment scenario. Foundational for theoretical AI safety.","references":["amodei2016concrete"]},{"id":"hendrycks2021unsolved","title":"Unsolved Problems in ML Safety","authors":["Dan Hendrycks","Nicholas Carlini","John Schulman","Jacob Steinhardt"],"year":2021,"venue":"arXiv","category":"alignment","citations":600,"url":"https://arxiv.org/abs/2109.13916","abstract":"Updates the 'Concrete Problems' agenda for the deep-learning era, organizing ML safety into four areas: robustness, monitoring, alignment, and systemic safety. Catalogs concrete sub-problems and progress in each. The standard contemporary roadmap for technical safety research.","references":["amodei2016concrete","christiano2017preferences","leike2018scalable","hubinger2019mesa","goodfellow2014adversarial","madry2017towards","carlini2021extracting"]},{"id":"ouyang2022instructgpt","title":"Training Language Models to Follow Instructions with Human Feedback (InstructGPT)","authors":["Long Ouyang","Jeff Wu","Xu Jiang","et al. (OpenAI)"],"year":2022,"venue":"NeurIPS","category":"alignment","citations":9500,"url":"https://arxiv.org/abs/2203.02155","abstract":"Applies RLHF to GPT-3, producing InstructGPT — models that better follow user intent and produce fewer toxic and untruthful outputs. The 1.3B InstructGPT was preferred over 175B GPT-3. The technical bridge between RL-from-preferences research and ChatGPT-class assistants.","references":["christiano2017preferences","amodei2016concrete","bender2021stochastic","weidinger2021ethical"]},{"id":"ji2023alignment","title":"AI Alignment: A Comprehensive Survey","authors":["Jiaming Ji","Tianyi Qiu","Boyuan Chen","et al."],"year":2023,"venue":"arXiv","category":"alignment","citations":400,"url":"https://arxiv.org/abs/2310.19852","abstract":"Organizes alignment research around the RICE framework — Robustness, Interpretability, Controllability, Ethicality. Covers learning-from-feedback, scalable oversight, governance, and assurance. The most comprehensive recent reference for alignment as a field.","references":["amodei2016concrete","christiano2017preferences","leike2018scalable","hubinger2019mesa","hendrycks2021unsolved","ouyang2022instructgpt","bai2022constitutional","bommasani2021foundation","weidinger2021ethical"]},{"id":"dwork2006calibrating","title":"Calibrating Noise to Sensitivity in Private Data Analysis","authors":["Cynthia Dwork","Frank McSherry","Kobbi Nissim","Adam Smith"],"year":2006,"venue":"TCC","category":"privacy","citations":5800,"url":"https://link.springer.com/chapter/10.1007/11681878_14","abstract":"Foundational paper of differential privacy: defines the formal privacy guarantee and shows that adding Laplace noise calibrated to query sensitivity provides ε-differential privacy. The mathematical bedrock of nearly all modern private data analysis.","references":[]},{"id":"abadi2016deepdp","title":"Deep Learning with Differential Privacy (DP-SGD)","authors":["Martín Abadi","Andy Chu","Ian Goodfellow","H. Brendan McMahan","Ilya Mironov","Kunal Talwar","Li Zhang"],"year":2016,"venue":"CCS","category":"privacy","citations":5400,"url":"https://arxiv.org/abs/1607.00133","abstract":"Introduces DP-SGD: applies differential privacy to deep learning by clipping per-example gradients and adding noise. Provides a tighter privacy accountant ('moments accountant'). The standard method for training neural networks with formal privacy guarantees.","references":["dwork2006calibrating"]},{"id":"shokri2017membership","title":"Membership Inference Attacks Against Machine Learning Models","authors":["Reza Shokri","Marco Stronati","Congzheng Song","Vitaly Shmatikov"],"year":2017,"venue":"IEEE S&P","category":"privacy","citations":3200,"url":"https://arxiv.org/abs/1610.05820","abstract":"Demonstrates that an adversary with only black-box access to an ML model can determine whether a given record was in the training set. Introduces 'shadow model' attack and shows overfitting drives privacy leakage. Catalyzed the field of privacy attacks on ML.","references":["dwork2006calibrating"]},{"id":"carlini2021extracting","title":"Extracting Training Data from Large Language Models","authors":["Nicholas Carlini","Florian Tramèr","Eric Wallace","Matthew Jagielski","Ariel Herbert-Voss","Katherine Lee","Adam Roberts","Tom Brown","Dawn Song","Úlfar Erlingsson","Alina Oprea","Colin Raffel"],"year":2021,"venue":"USENIX Security","category":"privacy","citations":1900,"url":"https://arxiv.org/abs/2012.07805","abstract":"Demonstrates training-data extraction attacks against GPT-2 — recovering personal identifiers, code, and copyrighted text verbatim from a deployed LLM. Shows memorization scales with model size. The defining attack paper for LLM privacy concerns.","references":["shokri2017membership","abadi2016deepdp","dwork2006calibrating"]},{"id":"bostrom2014ethics","title":"The Ethics of Artificial Intelligence","authors":["Nick Bostrom","Eliezer Yudkowsky"],"year":2014,"venue":"Cambridge Handbook of AI","category":"governance","citations":1700,"url":"https://www.nickbostrom.com/ethics/artificial-intelligence.pdf","abstract":"Surveys ethical issues for present-day AI (transparency, predictability, robustness) and for hypothetical superintelligent AI (value alignment, mind crime, the singleton). Influential in framing long-term safety as a serious philosophical problem.","references":[]},{"id":"jobin2019global","title":"The Global Landscape of AI Ethics Guidelines","authors":["Anna Jobin","Marcello Ienca","Effy Vayena"],"year":2019,"venue":"Nature Machine Intelligence","category":"governance","citations":3200,"url":"https://www.nature.com/articles/s42256-019-0088-2","abstract":"Reviews 84 AI ethics guidelines worldwide and identifies a global convergence on five principles: transparency, justice/fairness, non-maleficence, responsibility, and privacy. Highlights divergence in interpretation and implementation. The most-cited mapping of the AI ethics principle landscape.","references":["floridi2018ai4people","bostrom2014ethics"]},{"id":"fjeld2020principled","title":"Principled Artificial Intelligence: Mapping Consensus in Ethical and Rights-Based Approaches","authors":["Jessica Fjeld","Nele Achten","Hannah Hilligoss","Adam Nagy","Madhulika Srikumar"],"year":2020,"venue":"Berkman Klein Center","category":"governance","citations":1100,"url":"https://cyber.harvard.edu/publication/2020/principled-ai","abstract":"Berkman Klein Center analysis of 36 AI principles documents. Identifies eight thematic principles (privacy, accountability, safety, transparency, fairness, human control, professional responsibility, promotion of human values) and maps which actors emphasize which themes.","references":["jobin2019global","floridi2018ai4people"]},{"id":"morley2020what2how","title":"From What to How: An Initial Review of Publicly Available AI Ethics Tools","authors":["Jessica Morley","Luciano Floridi","Libby Kinsey","Anat Elhalal"],"year":2020,"venue":"Science and Engineering Ethics","category":"governance","citations":700,"url":"https://link.springer.com/article/10.1007/s11948-019-00165-5","abstract":"Review of practical tools for translating AI ethics principles into engineering practice — moving from 'what' (principles) to 'how' (methods, checklists, audits). Identifies a maturity gap between high-level principles and deployable processes.","references":["jobin2019global","floridi2018ai4people","fjeld2020principled"]},{"id":"floridi2018ai4people","title":"AI4People — An Ethical Framework for a Good AI Society","authors":["Luciano Floridi","Josh Cowls","Monica Beltrametti","et al."],"year":2018,"venue":"Minds and Machines","category":"governance","citations":2200,"url":"https://link.springer.com/article/10.1007/s11023-018-9482-1","abstract":"Proposes a unified framework grounded in five principles: beneficence, non-maleficence, autonomy, justice, and explicability — the last being AI's distinctive bioethical contribution. One of the most cited European AI ethics frameworks.","references":["bostrom2014ethics"]},{"id":"muller2020ethics","title":"Ethics of Artificial Intelligence and Robotics","authors":["Vincent C. Müller"],"year":2020,"venue":"Stanford Encyclopedia of Philosophy","category":"governance","citations":800,"url":"https://plato.stanford.edu/entries/ethics-ai/","abstract":"Comprehensive philosophical survey of AI/robotics ethics: privacy, manipulation, opacity, bias, autonomy, employment, military uses, machine ethics, singularity scenarios. The standard philosophical reference for AI ethics.","references":["bostrom2014ethics","floridi2018ai4people","jobin2019global"]},{"id":"hagendorff2020ethics","title":"The Ethics of AI Ethics — An Evaluation of Guidelines","authors":["Thilo Hagendorff"],"year":2020,"venue":"Minds and Machines","category":"governance","citations":2000,"url":"https://link.springer.com/article/10.1007/s11023-020-09517-8","abstract":"Critically reviews 22 AI ethics guidelines, finding most are non-binding, lack enforcement, and omit issues like democratic governance, sustainability, and political abuse. Argues high-level principles risk becoming 'ethics washing' without concrete implementation.","references":["jobin2019global","floridi2018ai4people","fjeld2020principled"]},{"id":"cave2019global","title":"Bridging Near- and Long-Term Concerns about AI","authors":["Stephen Cave","Seán S. ÓhÉigeartaigh"],"year":2019,"venue":"Nature Machine Intelligence","category":"governance","citations":200,"url":"https://www.nature.com/articles/s42256-018-0003-2","abstract":"Argues the dichotomy between 'near-term' fairness/bias concerns and 'long-term' superintelligence concerns is artificial and harmful — many problems (alignment, oversight, governance) span both timescales and benefit from integrated research agendas.","references":["bostrom2014ethics","amodei2016concrete"]},{"id":"szegedy2013intriguing","title":"Intriguing Properties of Neural Networks","authors":["Christian Szegedy","Wojciech Zaremba","Ilya Sutskever","Joan Bruna","Dumitru Erhan","Ian Goodfellow","Rob Fergus"],"year":2013,"venue":"ICLR","category":"robustness","citations":11000,"url":"https://arxiv.org/abs/1312.6199","abstract":"Discovers adversarial examples: imperceptible perturbations that cause neural networks to misclassify with high confidence. Reveals that the input-output mapping of neural networks is far less smooth than assumed, opening the field of adversarial robustness.","references":[]},{"id":"goodfellow2014adversarial","title":"Explaining and Harnessing Adversarial Examples","authors":["Ian J. Goodfellow","Jonathon Shlens","Christian Szegedy"],"year":2014,"venue":"ICLR","category":"robustness","citations":17000,"url":"https://arxiv.org/abs/1412.6572","abstract":"Argues adversarial examples arise from the linearity of neural networks in high dimensions, not nonlinearity. Introduces the Fast Gradient Sign Method (FGSM), a simple yet powerful adversarial attack still used as a benchmark today.","references":["szegedy2013intriguing"]},{"id":"madry2017towards","title":"Towards Deep Learning Models Resistant to Adversarial Attacks (PGD)","authors":["Aleksander Madry","Aleksandar Makelov","Ludwig Schmidt","Dimitris Tsipras","Adrian Vladu"],"year":2017,"venue":"ICLR","category":"robustness","citations":9500,"url":"https://arxiv.org/abs/1706.06083","abstract":"Frames adversarial training as a saddle-point (min-max) optimization problem. Introduces PGD adversarial training as a strong, principled defense. The standard baseline against which adversarial defenses are measured.","references":["szegedy2013intriguing","goodfellow2014adversarial"]},{"id":"oneil2016wmd","title":"Weapons of Math Destruction","authors":["Cathy O'Neil"],"year":2016,"venue":"Crown Books","category":"sociotechnical","citations":5500,"url":"https://www.penguinrandomhouse.com/books/241363/weapons-of-math-destruction-by-cathy-oneil/","abstract":"Trade book arguing that opaque, large-scale, damaging algorithms — in hiring, education, lending, policing, insurance — function as 'weapons of math destruction' that entrench inequality. Shaped public discourse and policy attention to algorithmic harms.","references":[]},{"id":"noble2018oppression","title":"Algorithms of Oppression: How Search Engines Reinforce Racism","authors":["Safiya Umoja Noble"],"year":2018,"venue":"NYU Press","category":"sociotechnical","citations":4500,"url":"https://nyupress.org/9781479837243/algorithms-of-oppression/","abstract":"Documents how Google Search reinforces racism and sexism, particularly against Black women, through its ranking and ad systems. Argues search engines are not neutral but reflect and amplify the biases of their commercial logics. Foundational text in critical algorithm studies.","references":["oneil2016wmd"]},{"id":"eubanks2018automating","title":"Automating Inequality","authors":["Virginia Eubanks"],"year":2018,"venue":"St. Martin's Press","category":"sociotechnical","citations":2900,"url":"https://us.macmillan.com/books/9781250074317/automatinginequality","abstract":"Ethnographic study of how automated decision systems in U.S. social services (welfare eligibility in Indiana, homelessness allocation in LA, child-protective screening in Allegheny County) systematically punish the poor under the guise of efficiency.","references":["oneil2016wmd"]},{"id":"benjamin2019race","title":"Race After Technology","authors":["Ruha Benjamin"],"year":2019,"venue":"Polity","category":"sociotechnical","citations":3500,"url":"https://www.ruhabenjamin.com/race-after-technology","abstract":"Introduces 'the New Jim Code' — how seemingly neutral technologies encode and amplify racial hierarchies. Provides a framework for analyzing discriminatory design and proposes abolitionist tools for resisting it. Anchor text for race-and-technology scholarship.","references":["oneil2016wmd","noble2018oppression","buolamwini2018gendershades"]},{"id":"lee2004trust","title":"Trust in Automation: Designing for Appropriate Reliance","authors":["John D. Lee","Katrina A. See"],"year":2004,"venue":"Human Factors","category":"sociotechnical","citations":5400,"url":"https://journals.sagepub.com/doi/10.1518/hfes.46.1.50_30392","abstract":"Foundational human-factors model of trust in automation, distinguishing trust calibration, resolution, and specificity. Argues automation should be designed to support 'appropriate' rather than maximal trust. Pre-AI but the standard reference for human-AI trust research.","references":[]}];
+
+// ---- Build graph data ----
+const idToPaper = new Map(PAPERS.map(p => [p.id, p]));
+
+const inDegree = new Map(PAPERS.map(p => [p.id, 0]));
+PAPERS.forEach(p => p.references.forEach(r => {
+  if (inDegree.has(r)) inDegree.set(r, inDegree.get(r) + 1);
+}));
+
+const nodes = PAPERS.map(p => ({ id: p.id, paper: p, inDegree: inDegree.get(p.id) }));
+const links = [];
+PAPERS.forEach(p => p.references.forEach(r => {
+  if (idToPaper.has(r)) links.push({ source: p.id, target: r });
+}));
+
+// Adjacency for BFS pathfinding (undirected — citation either way)
+const adj = new Map(PAPERS.map(p => [p.id, new Set()]));
+links.forEach(l => {
+  adj.get(l.source).add(l.target);
+  adj.get(l.target).add(l.source);
+});
+
+const CATEGORY_COLORS = {
+  fairness: '#e07b8a', accountability: '#d4a554', interpretability: '#7fb37e',
+  llm_ethics: '#7c9eff', alignment: '#b08ee0', privacy: '#5fbcb8',
+  governance: '#e8995a', robustness: '#9c8e6e', sociotechnical: '#cc7ab8',
+};
+const CATEGORY_LABELS = {
+  fairness: 'Fairness & Bias', accountability: 'Accountability',
+  interpretability: 'Interpretability', llm_ethics: 'LLM Ethics',
+  alignment: 'Alignment & Safety', privacy: 'Privacy',
+  governance: 'Governance', robustness: 'Robustness',
+  sociotechnical: 'Sociotechnical',
+};
+
+// State
+const activeCategories = new Set(Object.keys(CATEGORY_LABELS));
+let selectedId = null;
+let pathEndpoints = []; // [id1, id2]
+let pathNodes = new Set();
+let pathEdges = new Set(); // serialized as "src|dst"
+let timelineMode = false;
+let searchActive = false;
+let searchHighlights = new Set();
+
+// Build legend
+const legendItems = document.getElementById('legend-items');
+Object.entries(CATEGORY_LABELS).forEach(([k, v]) => {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.dataset.cat = k;
+  row.innerHTML = `<span class="dot" style="background:${CATEGORY_COLORS[k]}"></span><span>${v}</span>`;
+  row.onclick = () => toggleCategory(k);
+  legendItems.appendChild(row);
+});
+document.getElementById('all-categories').onclick = () => {
+  Object.keys(CATEGORY_LABELS).forEach(k => activeCategories.add(k));
+  applyFilters();
+  renderLegend();
+};
+function renderLegend() {
+  document.querySelectorAll('#legend-items .row').forEach(r => {
+    r.classList.toggle('disabled', !activeCategories.has(r.dataset.cat));
+  });
+}
+
+// ---- D3 setup ----
+const svg = d3.select('#graph');
+const container = document.getElementById('graph-container');
+function getDims() { return [container.clientWidth, container.clientHeight]; }
+let [W, H] = getDims();
+svg.attr('viewBox', `0 0 ${W} ${H}`);
+
+const g = svg.append('g');
+
+const zoom = d3.zoom().scaleExtent([0.2, 4])
+  .on('zoom', e => g.attr('transform', e.transform));
+svg.call(zoom);
+document.getElementById('reset-zoom').onclick = () => {
+  svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity);
+};
+
+// Sizing
+const maxCites = d3.max(nodes, d => d.paper.citations);
+const minCites = d3.min(nodes, d => d.paper.citations);
+const radiusScale = d3.scaleSqrt().domain([minCites, maxCites]).range([6, 32]);
+function nodeRadius(d) { return radiusScale(d.paper.citations); }
+
+// Year scale (used by timeline mode)
+const minYear = d3.min(nodes, d => d.paper.year);
+const maxYear = d3.max(nodes, d => d.paper.year);
+
+// Force simulation
+const simulation = d3.forceSimulation(nodes)
+  .force('link', d3.forceLink(links).id(d => d.id).distance(80).strength(0.3))
+  .force('charge', d3.forceManyBody().strength(-260))
+  .force('center', d3.forceCenter(W/2, H/2))
+  .force('collide', d3.forceCollide(d => nodeRadius(d) + 4))
+  .force('x', d3.forceX(W/2).strength(0.04))
+  .force('y', d3.forceY(H/2).strength(0.04));
+
+const link = g.append('g')
+  .selectAll('line').data(links).join('line')
+  .attr('class', 'link').attr('stroke-width', 0.8);
+
+const nodeGroup = g.append('g').selectAll('g').data(nodes).join('g').attr('class', 'node');
+
+nodeGroup.append('circle')
+  .attr('class', 'node-circle')
+  .attr('r', d => nodeRadius(d))
+  .attr('fill', d => CATEGORY_COLORS[d.paper.category] || '#888')
+  .attr('stroke', d => d3.color(CATEGORY_COLORS[d.paper.category] || '#888').darker(0.5))
+  .attr('stroke-width', 1);
+
+nodeGroup.append('text')
+  .attr('class', d => 'node-label' + (nodeRadius(d) >= 18 ? ' large' : ''))
+  .attr('text-anchor', 'middle')
+  .attr('dy', d => nodeRadius(d) + 11)
+  .text(d => {
+    const a = d.paper.authors[0] || '';
+    const last = a.split(' ').pop().replace(/[^A-Za-z\-]/g, '');
+    return `${last} ${d.paper.year}`;
+  });
+
+// Drag
+nodeGroup.call(d3.drag()
+  .on('start', (e, d) => {
+    if (!e.active) simulation.alphaTarget(0.3).restart();
+    d.fx = d.x; d.fy = d.y;
+  })
+  .on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; })
+  .on('end', (e, d) => {
+    if (!e.active) simulation.alphaTarget(0);
+    if (!timelineMode) { d.fx = null; d.fy = null; }
+    // In timeline mode, keep x fixed but free y
+    if (timelineMode) { d.fy = null; }
+  }));
+
+simulation.on('tick', () => {
+  link
+    .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+    .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+  nodeGroup.attr('transform', d => `translate(${d.x},${d.y})`);
+});
+
+// ---- Tooltip ----
+const tooltip = document.getElementById('tooltip');
+nodeGroup
+  .on('mouseenter', (e, d) => {
+    tooltip.innerHTML = `
+      <div class="tt-title">${escapeHtml(d.paper.title)}</div>
+      <div class="tt-meta">${escapeHtml(d.paper.authors[0].split(' ').pop())}${d.paper.authors.length > 1 ? ' et al.' : ''} · ${d.paper.year} · ${escapeHtml(d.paper.venue)}</div>
+      <div class="tt-meta">~${fmtNum(d.paper.citations)} citations</div>
+    `;
+    tooltip.classList.add('show');
+    moveTooltip(e);
+  })
+  .on('mousemove', moveTooltip)
+  .on('mouseleave', () => tooltip.classList.remove('show'));
+
+function moveTooltip(e) {
+  const x = e.clientX, y = e.clientY;
+  const rect = tooltip.getBoundingClientRect();
+  let left = x + 14, top = y + 14;
+  if (left + rect.width > window.innerWidth - 10) left = x - rect.width - 14;
+  if (top + rect.height > window.innerHeight - 10) top = y - rect.height - 14;
+  tooltip.style.left = left + 'px';
+  tooltip.style.top = top + 'px';
+}
+
+// ---- Click handling: select OR path ----
+nodeGroup.on('click', (e, d) => {
+  e.stopPropagation();
+  if (e.shiftKey) {
+    handleShiftClick(d.paper.id);
+  } else {
+    selectPaper(d.paper.id);
+  }
+});
+
+svg.on('click', () => {
+  closePanel();
+  clearPath();
+});
+
+// ---- Path tracing (BFS shortest path, undirected over citation edges) ----
+function bfsPath(startId, endId) {
+  if (startId === endId) return [startId];
+  const visited = new Set([startId]);
+  const queue = [[startId, [startId]]];
+  while (queue.length) {
+    const [cur, path] = queue.shift();
+    for (const nxt of adj.get(cur)) {
+      if (visited.has(nxt)) continue;
+      if (nxt === endId) return [...path, nxt];
+      visited.add(nxt);
+      queue.push([nxt, [...path, nxt]]);
+    }
+  }
+  return null;
+}
+
+function handleShiftClick(id) {
+  if (pathEndpoints.length === 0) {
+    pathEndpoints = [id];
+    showStatus(`Path from <b>${truncate(idToPaper.get(id).title, 40)}</b> · shift-click another paper`, false);
+    updatePathHighlight();
+  } else if (pathEndpoints.length === 1) {
+    if (pathEndpoints[0] === id) {
+      // Same node, ignore
+      return;
+    }
+    pathEndpoints.push(id);
+    const path = bfsPath(pathEndpoints[0], pathEndpoints[1]);
+    if (!path) {
+      showStatus(`No citation path between these two papers in the dataset.`, true);
+      pathNodes = new Set(pathEndpoints);
+      pathEdges = new Set();
+    } else {
+      pathNodes = new Set(path);
+      pathEdges = new Set();
+      for (let i = 0; i < path.length - 1; i++) {
+        pathEdges.add(`${path[i]}|${path[i+1]}`);
+        pathEdges.add(`${path[i+1]}|${path[i]}`);
+      }
+      const titles = path.map(pid => truncate(idToPaper.get(pid).title, 28));
+      showStatus(`Path (${path.length - 1} hop${path.length - 1 === 1 ? '' : 's'}): ${titles.join(' → ')}`, true);
+      // Show a panel summary of the path
+      showPathPanel(path);
+    }
+    updatePathHighlight();
+  } else {
+    // Reset and start new
+    clearPath();
+    handleShiftClick(id);
+  }
+}
+
+function clearPath() {
+  pathEndpoints = [];
+  pathNodes = new Set();
+  pathEdges = new Set();
+  hideStatus();
+  updatePathHighlight();
+}
+
+function updatePathHighlight() {
+  d3.selectAll('.node-circle')
+    .classed('path-endpoint', d => pathEndpoints.includes(d.id));
+  d3.selectAll('.link')
+    .classed('path-edge', l => {
+      const s = typeof l.source === 'object' ? l.source.id : l.source;
+      const t = typeof l.target === 'object' ? l.target.id : l.target;
+      return pathEdges.has(`${s}|${t}`);
+    });
+
+  if (pathEndpoints.length >= 1 && pathNodes.size > 0) {
+    // Dim everything not in path
+    d3.selectAll('.node-circle')
+      .classed('dimmed', d => !pathNodes.has(d.id) && !activeCategories.has(d.paper.category) ? true : !pathNodes.has(d.id));
+    d3.selectAll('.node-label')
+      .classed('dimmed', d => !pathNodes.has(d.id));
+    d3.selectAll('.link')
+      .classed('dimmed', l => {
+        const s = typeof l.source === 'object' ? l.source.id : l.source;
+        const t = typeof l.target === 'object' ? l.target.id : l.target;
+        return !pathEdges.has(`${s}|${t}`);
+      });
+  } else if (pathEndpoints.length === 0) {
+    applyFilters();  // restore
+  }
+}
+
+function showPathPanel(path) {
+  const papers = path.map(id => idToPaper.get(id));
+  let html = `
+    <div class="paper-title">Citation Path</div>
+    <div class="paper-meta">${path.length - 1} hop${path.length - 1 === 1 ? '' : 's'} between selected papers (undirected through citations)</div>
+    <div class="section">
+      <h3>Path</h3>
+      <ul class="ref-list">
+        ${papers.map((p, i) => `
+          <li data-id="${p.id}">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:start">
+              <div>${i+1}. ${escapeHtml(p.title)}</div>
+              <span class="ry">${p.year}</span>
+            </div>
+          </li>
+        `).join('')}
+      </ul>
+    </div>
+    <div class="section" style="color:var(--text-faint);font-size:11px;line-height:1.5">
+      Click any paper above to see its full details. Click empty space or press <kbd style="padding:1px 5px;background:var(--bg-panel-elev);border:1px solid var(--border);border-radius:3px;font-family:ui-monospace,monospace">esc</kbd> to clear the path.
+    </div>
+  `;
+  panelContent.innerHTML = html;
+  panelContent.querySelectorAll('.ref-list li').forEach(li => {
+    li.onclick = () => selectPaper(li.dataset.id);
+  });
+  panel.classList.remove('collapsed');
+  panelContent.scrollTop = 0;
+}
+
+function showStatus(html, withClear) {
+  document.getElementById('status-text').innerHTML = html;
+  document.getElementById('status-action').style.display = withClear ? '' : 'none';
+  document.getElementById('status').classList.add('show');
+}
+function hideStatus() {
+  document.getElementById('status').classList.remove('show');
+}
+document.getElementById('status-action').onclick = (e) => {
+  e.stopPropagation();
+  clearPath();
+  closePanel();
+};
+
+// ---- Selection / detail panel ----
+const panel = document.getElementById('panel');
+const panelContent = document.getElementById('panel-content');
+document.getElementById('close-panel').onclick = closePanel;
+
+function closePanel() {
+  panel.classList.add('collapsed');
+  selectedId = null;
+  if (pathEndpoints.length === 0) {
+    applyFilters();  // restore visibility
+  }
+}
+
+function highlight(id) {
+  const neighbors = new Set([id]);
+  links.forEach(l => {
+    const s = typeof l.source === 'object' ? l.source.id : l.source;
+    const t = typeof l.target === 'object' ? l.target.id : l.target;
+    if (s === id) neighbors.add(t);
+    if (t === id) neighbors.add(s);
+  });
+  d3.selectAll('.node-circle')
+    .classed('dimmed', d => !neighbors.has(d.id))
+    .classed('selected', d => d.id === id);
+  d3.selectAll('.node-label')
+    .classed('dimmed', d => !neighbors.has(d.id));
+  d3.selectAll('.link')
+    .classed('highlighted', l => {
+      const s = typeof l.source === 'object' ? l.source.id : l.source;
+      const t = typeof l.target === 'object' ? l.target.id : l.target;
+      return s === id || t === id;
+    })
+    .classed('dimmed', l => {
+      const s = typeof l.source === 'object' ? l.source.id : l.source;
+      const t = typeof l.target === 'object' ? l.target.id : l.target;
+      return s !== id && t !== id;
+    });
+}
+
+function selectPaper(id) {
+  // If we're in path mode, clear it
+  if (pathEndpoints.length > 0) clearPath();
+  selectedId = id;
+  const p = idToPaper.get(id);
+  if (!p) return;
+  highlight(id);
+  panel.classList.remove('collapsed');
+
+  const citedBy = PAPERS.filter(x => x.references.includes(id));
+  const cites = p.references.map(r => idToPaper.get(r)).filter(Boolean);
+
+  const authors = p.authors.length > 4
+    ? p.authors.slice(0, 3).join(', ') + ', et al.'
+    : p.authors.join(', ');
+
+  let html = `
+    <div class="paper-title">${escapeHtml(p.title)}</div>
+    <div class="paper-meta">
+      <div class="row">${escapeHtml(authors)}</div>
+      <div class="row"><span class="label">Year</span>${p.year}
+        <span style="margin-left:12px"><span class="label">Venue</span>${escapeHtml(p.venue)}</span></div>
+    </div>
+    <div>
+      <span class="badge" style="background:${CATEGORY_COLORS[p.category]}33; color:${CATEGORY_COLORS[p.category]}; border:1px solid ${CATEGORY_COLORS[p.category]}55">
+        ${CATEGORY_LABELS[p.category]}
+      </span>
+    </div>
+    <div class="stat-row">
+      <div class="stat"><div class="v">~${fmtNum(p.citations)}</div><div class="l">Total citations</div></div>
+      <div class="stat"><div class="v">${citedBy.length}</div><div class="l">Cited by (in set)</div></div>
+      <div class="stat"><div class="v">${cites.length}</div><div class="l">Cites (in set)</div></div>
+    </div>
+    <div class="section">
+      <h3>Summary</h3>
+      <div class="abstract">${escapeHtml(p.abstract)}</div>
+      <a class="verify-link" href="${escapeHtml(p.url)}" target="_blank" rel="noopener">View original →</a>
+    </div>
+  `;
+
+  if (cites.length) {
+    html += '<div class="section"><h3>Cites in this graph</h3><ul class="ref-list">';
+    cites.sort((a, b) => a.year - b.year).forEach(c => {
+      html += `<li data-id="${c.id}">${escapeHtml(c.title)} <span class="ry">· ${c.year}</span></li>`;
+    });
+    html += '</ul></div>';
+  }
+  if (citedBy.length) {
+    html += '<div class="section"><h3>Cited by in this graph</h3><ul class="ref-list">';
+    citedBy.sort((a, b) => a.year - b.year).forEach(c => {
+      html += `<li data-id="${c.id}">${escapeHtml(c.title)} <span class="ry">· ${c.year}</span></li>`;
+    });
+    html += '</ul></div>';
+  }
+
+  panelContent.innerHTML = html;
+  panelContent.querySelectorAll('.ref-list li').forEach(li => {
+    li.onclick = () => selectPaper(li.dataset.id);
+  });
+  panelContent.scrollTop = 0;
+}
+
+// ---- Category filtering ----
+function toggleCategory(cat) {
+  if (activeCategories.has(cat)) activeCategories.delete(cat);
+  else activeCategories.add(cat);
+  if (activeCategories.size === 0) {
+    // Avoid empty graph — re-enable
+    activeCategories.add(cat);
+  }
+  renderLegend();
+  applyFilters();
+}
+
+function applyFilters() {
+  if (pathEndpoints.length > 0) return; // path mode overrides
+  d3.selectAll('.node-circle')
+    .classed('dimmed', d => !activeCategories.has(d.paper.category))
+    .classed('selected', d => d.id === selectedId);
+  d3.selectAll('.node-label')
+    .classed('dimmed', d => !activeCategories.has(d.paper.category));
+  d3.selectAll('.link')
+    .classed('dimmed', l => {
+      const s = typeof l.source === 'object' ? l.source : idToPaper.get(l.source);
+      const t = typeof l.target === 'object' ? l.target : idToPaper.get(l.target);
+      const sCat = (s.paper || s).category;
+      const tCat = (t.paper || t).category;
+      return !activeCategories.has(sCat) || !activeCategories.has(tCat);
+    });
+}
+
+// ---- Search ----
+const searchInput = document.getElementById('search');
+const searchResults = document.getElementById('search-results');
+const searchClear = document.getElementById('search-clear');
+let activeSrIndex = -1;
+
+searchInput.addEventListener('input', () => {
+  const q = searchInput.value.trim();
+  searchClear.style.display = q ? '' : 'none';
+  if (!q) {
+    closeSearchDropdown();
+    clearSearchHighlight();
+    return;
+  }
+  doSearch(q);
+});
+
+searchInput.addEventListener('keydown', (e) => {
+  const items = searchResults.querySelectorAll('.sr-item');
+  if (e.key === 'Escape') {
+    searchInput.value = '';
+    searchClear.style.display = 'none';
+    closeSearchDropdown();
+    clearSearchHighlight();
+    searchInput.blur();
+  } else if (e.key === 'ArrowDown' && items.length) {
+    e.preventDefault();
+    activeSrIndex = (activeSrIndex + 1) % items.length;
+    updateActiveSr();
+  } else if (e.key === 'ArrowUp' && items.length) {
+    e.preventDefault();
+    activeSrIndex = (activeSrIndex - 1 + items.length) % items.length;
+    updateActiveSr();
+  } else if (e.key === 'Enter' && items.length) {
+    e.preventDefault();
+    const idx = activeSrIndex >= 0 ? activeSrIndex : 0;
+    items[idx].click();
+  }
+});
+
+function updateActiveSr() {
+  searchResults.querySelectorAll('.sr-item').forEach((el, i) => {
+    el.classList.toggle('active', i === activeSrIndex);
+    if (i === activeSrIndex) el.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+searchClear.onclick = () => {
+  searchInput.value = '';
+  searchClear.style.display = 'none';
+  closeSearchDropdown();
+  clearSearchHighlight();
+  searchInput.focus();
+};
+
+function doSearch(q) {
+  const ql = q.toLowerCase();
+  const tokens = ql.split(/\s+/).filter(Boolean);
+  // Score papers
+  const scored = PAPERS.map(p => {
+    const hay = [p.title, p.authors.join(' '), p.venue, p.category, p.abstract].join(' ').toLowerCase();
+    let score = 0;
+    if (p.title.toLowerCase().includes(ql)) score += 10;
+    for (const t of tokens) {
+      if (p.title.toLowerCase().includes(t)) score += 4;
+      if (p.authors.join(' ').toLowerCase().includes(t)) score += 3;
+      if (hay.includes(t)) score += 1;
+    }
+    return { p, score };
+  }).filter(x => x.score > 0);
+
+  scored.sort((a, b) => b.score - a.score || b.p.citations - a.p.citations);
+
+  // Highlight matches in graph
+  searchHighlights = new Set(scored.map(s => s.p.id));
+  applySearchHighlight();
+
+  // Render dropdown
+  const top = scored.slice(0, 12);
+  if (top.length === 0) {
+    searchResults.innerHTML = '<div class="sr-item" style="color:var(--text-faint);cursor:default">No matches</div>';
+    searchResults.classList.add('open');
+    return;
+  }
+  searchResults.innerHTML = top.map(({p}) => {
+    const titleH = highlightMatch(p.title, tokens);
+    const a = p.authors[0].split(' ').pop();
+    const more = p.authors.length > 1 ? ' et al.' : '';
+    const metaH = highlightMatch(`${a}${more} · ${p.year} · ${CATEGORY_LABELS[p.category]}`, tokens);
+    return `<div class="sr-item" data-id="${p.id}">
+      <div class="sr-title">${titleH}</div>
+      <div class="sr-meta">${metaH}</div>
+    </div>`;
+  }).join('');
+  searchResults.classList.add('open');
+  activeSrIndex = -1;
+  searchResults.querySelectorAll('.sr-item').forEach(el => {
+    el.onclick = () => {
+      selectPaper(el.dataset.id);
+      closeSearchDropdown();
+      // Pan to node
+      panToNode(el.dataset.id);
+    };
+  });
+}
+
+function applySearchHighlight() {
+  d3.selectAll('.node-circle')
+    .classed('search-match', d => searchHighlights.has(d.id) && searchHighlights.size < nodes.length);
+}
+function clearSearchHighlight() {
+  searchHighlights = new Set();
+  d3.selectAll('.node-circle').classed('search-match', false);
+}
+function closeSearchDropdown() { searchResults.classList.remove('open'); }
+document.addEventListener('click', (e) => {
+  if (!document.getElementById('search-wrap').contains(e.target)) closeSearchDropdown();
+});
+
+function highlightMatch(text, tokens) {
+  let html = escapeHtml(text);
+  tokens.forEach(t => {
+    if (!t) return;
+    const re = new RegExp('(' + escapeRegex(t) + ')', 'ig');
+    html = html.replace(re, '<mark>$1</mark>');
+  });
+  return html;
+}
+
+function panToNode(id) {
+  const node = nodes.find(n => n.id === id);
+  if (!node || node.x == null) return;
+  const [w, h] = getDims();
+  const tx = w/2 - node.x;
+  const ty = h/2 - node.y;
+  svg.transition().duration(500).call(
+    zoom.transform,
+    d3.zoomIdentity.translate(tx, ty)
+  );
+}
+
+// ---- Timeline mode ----
+const timelineBtn = document.getElementById('timeline-toggle');
+const yearAxis = document.getElementById('year-axis');
+timelineBtn.onclick = toggleTimeline;
+
+function toggleTimeline() {
+  timelineMode = !timelineMode;
+  timelineBtn.classList.toggle('active', timelineMode);
+  if (timelineMode) {
+    enterTimelineMode();
+  } else {
+    exitTimelineMode();
+  }
+}
+
+function enterTimelineMode() {
+  const [w, h] = getDims();
+  const padL = 60, padR = 30;
+  const xScale = d3.scaleLinear().domain([minYear - 0.5, maxYear + 0.5]).range([padL, w - padR]);
+  // Pin x by year, keep collide + a vertical centering force
+  simulation.force('x', d3.forceX(d => xScale(d.paper.year)).strength(1.0));
+  simulation.force('y', d3.forceY(h/2).strength(0.06));
+  simulation.force('charge', d3.forceManyBody().strength(-100));
+  simulation.force('link', d3.forceLink(links).id(d => d.id).distance(40).strength(0.05));
+  simulation.alpha(1).restart();
+
+  // Render axis
+  yearAxis.classList.add('show');
+  const axisSvg = d3.select('#year-axis svg');
+  axisSvg.selectAll('*').remove();
+  const axW = yearAxis.clientWidth;
+  const axScale = d3.scaleLinear().domain([minYear - 0.5, maxYear + 0.5]).range([padL, axW - padR]);
+  // tick years (only years that appear in dataset, reduce density if many)
+  const years = Array.from(new Set(nodes.map(n => n.paper.year))).sort();
+  axisSvg.selectAll('text').data(years).join('text')
+    .attr('class', 'year-tick')
+    .attr('x', d => axScale(d))
+    .attr('y', 22).attr('text-anchor', 'middle')
+    .text(d => d);
+
+  // Reset view
+  svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity);
+}
+
+function exitTimelineMode() {
+  const [w, h] = getDims();
+  simulation.force('x', d3.forceX(w/2).strength(0.04));
+  simulation.force('y', d3.forceY(h/2).strength(0.04));
+  simulation.force('charge', d3.forceManyBody().strength(-260));
+  simulation.force('link', d3.forceLink(links).id(d => d.id).distance(80).strength(0.3));
+  // Release any fixed positions
+  nodes.forEach(n => { n.fx = null; n.fy = null; });
+  simulation.alpha(0.5).restart();
+  yearAxis.classList.remove('show');
+}
+
+// ---- Keyboard shortcuts ----
+document.addEventListener('keydown', (e) => {
+  // Ignore when typing in input
+  if (document.activeElement === searchInput) return;
+
+  if (e.key === '/') {
+    e.preventDefault();
+    searchInput.focus();
+  } else if (e.key === 'Escape') {
+    closePanel();
+    clearPath();
+    closeSearchDropdown();
+    searchInput.value = '';
+    clearSearchHighlight();
+    searchClear.style.display = 'none';
+  } else if (e.key.toLowerCase() === 't') {
+    toggleTimeline();
+  } else if (e.key.toLowerCase() === 'r') {
+    svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity);
+  } else if (e.key.toLowerCase() === 'a') {
+    Object.keys(CATEGORY_LABELS).forEach(k => activeCategories.add(k));
+    renderLegend();
+    applyFilters();
+  } else if (e.key === '?') {
+    document.getElementById('help-overlay').classList.toggle('show');
+  }
+});
+
+document.getElementById('help-toggle').onclick = (e) => {
+  e.stopPropagation();
+  document.getElementById('help-overlay').classList.toggle('show');
+};
+document.addEventListener('click', (e) => {
+  const help = document.getElementById('help-overlay');
+  if (!help.contains(e.target) && e.target.id !== 'help-toggle') {
+    help.classList.remove('show');
+  }
+});
+
+// ---- Utilities ----
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c]);
+}
+function escapeRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function fmtNum(n) { return n >= 1000 ? (n/1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n); }
+function truncate(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
+// Resize
+window.addEventListener('resize', () => {
+  const [w, h] = getDims();
+  svg.attr('viewBox', `0 0 ${w} ${h}`);
+  if (timelineMode) enterTimelineMode();
+  else {
+    simulation.force('center', d3.forceCenter(w/2, h/2));
+    simulation.alpha(0.3).restart();
+  }
+});
+
+renderLegend();
+</script>
+</body>
+</html>
